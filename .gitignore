@@ -16,11 +16,12 @@ models/*
 *.onnx
 *.safetensors
 
-# Virtual environments
+# Virtual environments and temporary wheel downloads
 .venv/
 venv/
 env/
 ENV/
+.wheelhouse/
 
 # Python caches and build artifacts
 __pycache__/
