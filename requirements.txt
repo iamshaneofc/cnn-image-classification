@@ -1,0 +1,20 @@
+# Minimal Phase 1 dependencies for environment setup, EDA, and data verification.
+# Compatible with Python 3.12+ and 3.14+.
+#
+# Note on GPU acceleration (NVIDIA GeForce GTX 1650 Ti detected on host):
+# Default PyPI wheels on Windows may install CPU-only PyTorch builds.
+# To enable CUDA inside a virtual environment, install torch and torchvision
+# from the official PyTorch CUDA wheel index first, e.g.:
+#   pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu126
+# (or cu130 matching your driver's CUDA version), then run:
+#   pip install -r requirements.txt
+
+torch>=2.8.0
+torchvision>=0.23.0
+numpy>=2.0.0
+pandas>=2.2.2
+matplotlib>=3.9.0
+seaborn>=0.13.2
+Pillow>=11.0.0
+scikit-learn>=1.6.0
+jupyter>=1.1.1

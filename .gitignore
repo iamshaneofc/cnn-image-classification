@@ -1,0 +1,47 @@
+# Raw and processed datasets (keep directory placeholders only)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/archive/
+data/archive.zip
+data/*.zip
+
+# Saved model weights and checkpoints
+models/*
+!models/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment variables and API credentials
+.env
+kaggle.json
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
