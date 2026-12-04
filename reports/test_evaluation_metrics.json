@@ -1,0 +1,19 @@
+{
+  "checkpoint_path": "models/best_cnn_baseline.pth",
+  "best_epoch": 5,
+  "checkpoint_val_acc": 0.81192,
+  "checkpoint_val_loss": 0.53094,
+  "trainable_parameters": 1439270,
+  "test_samples": 3000,
+  "test_loss": 0.51663,
+  "test_accuracy": 0.809,
+  "macro_precision": 0.81512,
+  "macro_recall": 0.80881,
+  "macro_f1": 0.80785,
+  "weighted_precision": 0.81285,
+  "weighted_recall": 0.809,
+  "weighted_f1": 0.80702,
+  "averaging_note": "Macro average weights all 6 classes equally regardless of minor class imbalance; weighted average weights each class by its seg_test support.",
+  "correct_predictions": 2427,
+  "incorrect_predictions": 573
+}
