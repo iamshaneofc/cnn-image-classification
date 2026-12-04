@@ -1,95 +1,111 @@
 # CNN Image Classification — Natural Scene Recognition
 
-## Project Overview
+## Project Objective
 
-This repository implements a reproducible PyTorch Convolutional Neural Network (CNN) pipeline for 6-class natural scene classification on the **Intel Image Classification** dataset.
+Build, audit, train, evaluate, and serve a reproducible PyTorch Convolutional Neural Network (CNN) pipeline for 6-class natural scene classification on the **Intel Image Classification** dataset while preventing data leakage and maintaining strict separation between training, validation, and final test evaluation.
 
 **Classes (6):** `0: buildings`, `1: forest`, `2: glacier`, `3: mountain`, `4: sea`, `5: street`
 
-**Objective:** Build a leakage-free preprocessing, dataset, and custom CNN pipeline while keeping `seg_test` strictly isolated for final evaluation and excluding unlabeled `seg_pred` images from training and evaluation.
-
-> **Important Notice:** No model has been trained yet. No trained checkpoint, accuracy, loss, precision, recall, F1 score, or confusion matrix results are available yet.
-
 ---
 
-## Completed Work
+## Dataset Description & Data Auditing
 
-1. **Dataset Inspection & Exploratory Data Analysis (EDA):**
-   - Audited all `24,335` `.jpg` images across `data/archive/` (`reports/dataset_inspection.md`, `notebooks/01_eda_and_data_audit.ipynb`, `reports/eda_report.md`, and 5 diagnostic plots in `reports/figures/`).
-   - Verified `100%` `.jpg` `RGB` images with `0` corrupted or unsupported files.
-   - Identified `68` images shorter than `150 px` in height (`48` in `seg_train`, `7` in `seg_test`, `13` in `seg_pred`; width `150 px`, height `72–150 px`), requiring explicit resizing.
-   - Inspected class balance (`max/min` ratio `1.147` in `seg_train`, `1.265` in `seg_test`) and computed per-channel RGB intensity distributions strictly on `seg_train`.
-2. **SHA-256 Duplicate & Leakage Audit:**
-   - Audited exact file-hash duplicates in `seg_train` and `seg_test` (`reports/duplicate_audit.csv`, `18` labeled groups / `36` rows):
-     - `3` cross-split `seg_train` ↔ `seg_test` duplicate groups (all with conflicting labels).
-     - `10` within-`seg_train` duplicate groups with conflicting labels (`20` files).
-     - `5` within-`seg_train` same-class duplicate groups (`10` files).
-3. **Cleaned Manifests, Stratified Split & Normalization Statistics:**
-   - Built non-destructive manifests under `data/processed/` (`src/data/prepare_splits.py`) without altering original files.
-   - Excluded `28` `seg_train` images (`3` train/test leakage + `20` conflicting-label manual-review flags + `5` redundant same-class copies).
-   - Created a reproducible 80/20 stratified train/validation split (`random_state=42`), kept `seg_test` separate, and verified `0` SHA-256 hash overlaps across splits.
-   - Computed RGB channel normalization statistics strictly on the training fold (`data/processed/normalization_stats.json`: `mean=[0.430386, 0.457343, 0.4532]`, `std=[0.26934, 0.268094, 0.298733]`).
-4. **Custom CNN Architecture Implemented:**
-   - Implemented `IntelSceneCNN` in `src/models/cnn.py` (no pretrained weights or transfer learning).
-
-### Verified Dataset & Split Counts
-
-| Split / Pool | Count | Notes |
-|---|---:|---|
-| Original `seg_train` | 14,034 | Labeled training pool before deduplication |
-| Original `seg_test` | 3,000 | Untouched hold-out evaluation split |
-| Unlabeled `seg_pred` | 7,301 | Excluded from training, validation, and evaluation |
-| **Cleaned training pool** | **14,006** | `14,034 - 28` excluded duplicate/conflicting images |
-| **Train split (`train.csv`)** | **11,204** | 80% stratified split (`seed=42`) |
-| **Validation split (`val.csv`)** | **2,802** | 20% stratified split (`seed=42`) |
-| **Test split (`test.csv`)** | **3,000** | Separate untouched `seg_test` manifest |
-
-#### Per-Class Split Distribution
-
-| Class (`class_index`) | `train.csv` | `val.csv` | `test.csv` |
-|---|---:|---:|---:|
-| `buildings` (`0`) | 1,750 | 437 | 437 |
-| `forest` (`1`) | 1,815 | 454 | 474 |
-| `glacier` (`2`) | 1,918 | 480 | 553 |
-| `mountain` (`3`) | 2,003 | 501 | 525 |
-| `sea` (`4`) | 1,817 | 455 | 510 |
-| `street` (`5`) | 1,901 | 475 | 501 |
-| **Total** | **11,204** | **2,802** | **3,000** |
+- **Dataset:** Intel Image Classification (originally published for Analytics Vidhya DataHack; hosted on Kaggle as `puneet6060/intel-image-classification`).
+- **Original Split Counts (`data/archive/`):**
+  - `seg_train`: `14,034` `.jpg` RGB images
+  - `seg_test`: `3,000` `.jpg` RGB images (kept completely isolated until final evaluation)
+  - `seg_pred`: `7,301` unlabeled `.jpg` images (excluded from training, validation, normalization fitting, and evaluation)
+  - Total audited: `24,335` valid `.jpg` RGB images (`0` corrupted, `0` unsupported formats, `0` non-RGB)
+- **Data Quality & Leakage Audit (`src/data/inspect_dataset.py`, `src/data/duplicate_audit.py`):**
+  - **Non-uniform heights:** `68` images (`48` in `seg_train`, `7` in `seg_test`, `13` in `seg_pred`) have `width = 150 px` and `height < 150 px` (`72–149 px`). All images are explicitly resized to `150 × 150`.
+  - **SHA-256 duplicate audit (`reports/duplicate_audit.csv`, `18` labeled groups):**
+    - `3` `seg_train` ↔ `seg_test` leakage groups (excluded from `seg_train`, preserved in `seg_test`).
+    - `10` within-`seg_train` conflicting-label groups (`20` files flagged for manual review and excluded from training).
+    - `5` within-`seg_train` same-class duplicate groups (`5` canonical copies retained, `5` redundant copies excluded).
+- **Cleaned Manifests & Split (`src/data/prepare_splits.py`, `data/processed/`):**
+  - Cleaned training pool: **`14,006`** images (`14,034 - 28` excluded).
+  - Stratified 80/20 split (`random_state=42`): **`11,204`** training images (`train.csv`) and **`2,802`** validation images (`val.csv`), with **`0`** SHA-256 hash overlap across `train`, `val`, and `test`.
+  - Untouched hold-out test manifest: **`3,000`** images (`test.csv`).
+- **Preprocessing & Normalization (`src/data/transforms.py`):**
+  - Channel statistics computed strictly on the `11,204` training-fold images (`data/processed/normalization_stats.json`):
+    - `mean = [0.430386, 0.457343, 0.4532]`
+    - `std = [0.26934, 0.268094, 0.298733]`
+  - Training transform: `Resize((150, 150))` → `RandomHorizontalFlip(p=0.5)` → `RandomRotation(10°)` → `ColorJitter(0.1, 0.1, 0.1)` → `ToTensor()` → `Normalize(mean, std)`.
+  - Validation, test, and inference transform: `Resize((150, 150))` → `ToTensor()` → `Normalize(mean, std)` (deterministic, no augmentation).
 
 ---
 
 ## CNN Architecture (`src/models/cnn.py`)
 
-`IntelSceneCNN` is a lightweight custom CNN designed for `150 × 150` RGB inputs (`[B, 3, 150, 150]`) returning raw logits `[B, 6]`:
+`IntelSceneCNN` is a custom lightweight CNN (`1,439,270` trainable parameters, verified via `count_trainable_parameters`) mapping `[B, 3, 150, 150]` RGB batches to `[B, 6]` raw logits:
 
-- **Feature Extractor (`self.features`):**
-  - 4 convolutional blocks (`Conv2d(3×3, padding=1, bias=False)` → `BatchNorm2d` → `ReLU` → `MaxPool2d(2, 2)`)
-  - Channel progression: **`3 → 32 → 64 → 128 → 256`**
-  - Spatial pooling finish: **`AdaptiveAvgPool2d((4, 4))`** (`[B, 256, 4, 4]`)
-- **Classification Head (`self.classifier`):**
-  - `Flatten` (`4,096` features) → `Linear(4096, 256)` → `ReLU` → `Dropout(p=0.5)` → `Linear(256, 6)`
-- **Output:** `[B, 6]` raw unnormalized logits for the six classes.
-- **Parameter Count:** **`1,439,270` trainable parameters** *(analytical estimate calculated from layer dimensions; not yet runtime-verified locally because `torch` is not installed in `.venv`)*.
+- **Feature Extractor (`self.features`):** 4 blocks of `Conv2d(3×3, padding=1, bias=False)` → `BatchNorm2d` → `ReLU` → `MaxPool2d(2, 2)` with channels **`3 → 32 → 64 → 128 → 256`**, followed by `AdaptiveAvgPool2d((4, 4))`.
+- **Classifier Head (`self.classifier`):** `Flatten` (`4,096` features) → `Linear(4096, 256)` → `ReLU` → `Dropout(p=0.5)` → `Linear(256, 6)`.
+
+### Layer Roles Explained
+- **`Conv2d`:** Learns local spatial filters (edges, textures, shapes) across RGB channels while preserving spatial dimensions via `padding=1`.
+- **`BatchNorm2d`:** Normalizes feature map activations per channel across each mini-batch, stabilizing gradients and accelerating convergence.
+- **`ReLU`:** Applies non-linear activation (`max(0, x)`) so stacked convolutions can represent complex visual hierarchies without vanishing positive gradients.
+- **`MaxPool2d`:** Downsamples spatial resolution by `2×` per block, increasing receptive field size and providing local translation invariance while reducing VRAM usage.
+- **`AdaptiveAvgPool2d((4, 4))`:** Pools each of the `256` feature maps to a fixed `4 × 4` spatial grid regardless of minor upstream spatial rounding, keeping the dense head compact (`4,096` features).
+- **`Flatten`:** Reshapes the `[B, 256, 4, 4]` feature tensor into a `[B, 4096]` vector for fully connected layers.
+- **`Dropout(p=0.5)`:** Randomly zeroes 50% of hidden units during training to prevent co-adaptation and reduce overfitting.
 
 ---
 
-## Current Implementation Status
+## Training Configuration & Baseline Results (5 Epochs)
 
-| Stage / Component | Status | Evidence |
-|---|---|---|
-| Dataset inspection (`inspect_dataset.py`) | **Implemented & executed** | `reports/dataset_inspection.md` |
-| EDA notebook (`01_eda_and_data_audit.ipynb`) | **Implemented & executed** | `reports/eda_report.md`, `reports/figures/*.png` |
-| Duplicate audit (`duplicate_audit.py`) | **Implemented & executed** | `reports/duplicate_audit.csv` |
-| Manifest & 80/20 split generation (`prepare_splits.py`) | **Implemented & executed** | `data/processed/*.csv` |
-| Training-fold normalization stats | **Implemented & executed** | `data/processed/normalization_stats.json` |
-| PyTorch transforms & data augmentation (`transforms.py`) | **Implemented, not runtime-verified** | AST-checked; PyTorch tests skipped locally |
-| `IntelImageDataset` & DataLoaders (`dataset.py`) | **Implemented, not runtime-verified** | AST-checked; PyTorch tests skipped locally |
-| `IntelSceneCNN` (`src/models/cnn.py`) | **Implemented, not runtime-verified** | Static checks pass; PyTorch tests skipped locally |
-| PyTorch runtime tests (`tests/test_data_pipeline.py`, `tests/test_model.py`) | **Implemented, skipped locally** | `8` static/manifest tests pass; `5` PyTorch tests skipped (`torch` absent in `.venv`) |
-| Google Colab training notebook (`02_cnn_training_colab.ipynb`) | **Prepared, NOT executed** | Valid `nbformat` v4 (`11` unexecuted code cells) |
-| Training/validation loop execution & checkpoint saving | **Prepared in Colab notebook, NOT executed** | `models/` contains only `.gitkeep` |
-| Test-set evaluation, classification metrics, confusion matrix | **Prepared in Colab notebook, NOT executed** | No trained model or evaluation results exist yet |
-| Prediction / inference pipeline (`app/`) | **Not implemented** | `app/` contains only `.gitkeep` |
+Baseline training was executed locally on an **NVIDIA GeForce GTX 1650 Ti (4 GB VRAM)** with `torch 2.10.0+cu126` (`reports/training_config.json`):
+
+- **Optimizer:** `Adam` (`lr=0.001`, `weight_decay=0.0001`)
+- **Loss Function:** `CrossEntropyLoss`
+- **Batch Size:** `64` | **Epochs:** `5` | **Seed:** `42`
+- **Saved Checkpoint:** `models/best_cnn_baseline.pth` (selected by highest validation accuracy, git-ignored)
+
+### Epoch-by-Epoch Training & Validation History (`reports/training_history.csv`)
+
+| Epoch | Train Loss | Train Acc | Val Loss | Val Acc | Time (s) | Checkpoint |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 1.0125 | 0.6209 | 0.9187 | 0.6863 | 112.9 | Saved best |
+| 2 | 0.7215 | 0.7371 | 1.1306 | 0.6231 | 91.1 | — |
+| 3 | 0.6675 | 0.7607 | 0.6492 | 0.7805 | 44.2 | Saved best |
+| 4 | 0.6086 | 0.7883 | 0.5478 | 0.8012 | 53.1 | Saved best |
+| **5** | **0.5697** | **0.8021** | **0.5309** | **0.8119** | **51.1** | **Saved best** |
+
+> **Training Observation:** Validation accuracy improved from `0.6863` to **`0.8119`** (`val_loss=0.5309`) with no overfitting (`val_acc > train_acc` due to training-time dropout and augmentation). Because both training and validation losses were still steadily decreasing at Epoch 5, the 5-epoch baseline shows mild underfitting and leaves headroom for longer training schedules (e.g., 15–20 epochs with learning-rate scheduling).
+
+---
+
+## Final Test Set Evaluation (`seg_test`, `n = 3,000`)
+
+Evaluated once on the untouched `seg_test` split using the Epoch 5 checkpoint (`reports/test_evaluation_metrics.json`, `reports/test_classification_report.txt`):
+
+| Metric | Value |
+|---|---:|
+| **Test Accuracy** | **0.8090 (80.90%)** |
+| **Test Loss** | **0.5166** |
+| **Macro Precision / Recall / F1** | **0.8151 / 0.8088 / 0.8079** |
+| **Weighted Precision / Recall / F1** | **0.8128 / 0.8090 / 0.8070** |
+| Correct / Incorrect Predictions | `2,427` / `573` |
+
+*Averaging note:* **Macro averaging** weights all 6 classes equally (best for checking balanced per-class competence), while **weighted averaging** weights each class by its `seg_test` sample count (`support`).
+
+### Per-Class Classification Report
+
+| Class | Precision | Recall | F1-Score | Support |
+|---|---:|---:|---:|---:|
+| `buildings` | 0.8815 | 0.6979 | 0.7791 | 437 |
+| `forest` | 0.8404 | 0.9662 | 0.8989 | 474 |
+| `glacier` | 0.7823 | 0.7993 | 0.7907 | 553 |
+| `mountain` | 0.8326 | 0.7105 | 0.7667 | 525 |
+| `sea` | 0.7492 | 0.8725 | 0.8062 | 510 |
+| `street` | 0.8048 | 0.8064 | 0.8056 | 501 |
+
+### Evaluation Plots (`reports/figures/`)
+- Training vs. Validation Loss & Accuracy: [`reports/figures/training_curves_5ep.png`](reports/figures/training_curves_5ep.png)
+- Test Confusion Matrix: [`reports/figures/test_confusion_matrix_5ep.png`](reports/figures/test_confusion_matrix_5ep.png)
+- Sample Correct Predictions: [`reports/figures/sample_correct_predictions.png`](reports/figures/sample_correct_predictions.png)
+- Sample Incorrect Predictions: [`reports/figures/sample_incorrect_predictions.png`](reports/figures/sample_incorrect_predictions.png)
 
 ---
 
@@ -97,35 +113,48 @@ This repository implements a reproducible PyTorch Convolutional Neural Network (
 
 ```text
 cnn-image-classification/
-├── app/                                      # Placeholder for future inference app (not implemented)
+├── app/
+│   ├── __init__.py
+│   └── main.py                               # FastAPI inference service (/health, /classes, /predict)
 ├── data/
 │   ├── archive/                              # Extracted Kaggle dataset (git-ignored)
 │   ├── archive.zip                           # Downloaded Kaggle archive (git-ignored)
-│   ├── processed/                            # Generated manifests & normalization_stats.json (git-ignored)
-│   └── raw/                                  # Placeholder directory (git-ignored contents)
-├── models/                                   # Saved checkpoints target directory (git-ignored; empty)
+│   ├── processed/                            # Generated CSV manifests & normalization_stats.json (git-ignored)
+│   └── raw/                                  # Placeholder directory
+├── models/                                   # Saved checkpoint best_cnn_baseline.pth (git-ignored)
 ├── notebooks/
 │   ├── 01_eda_and_data_audit.ipynb           # Executed EDA & duplicate audit notebook
-│   └── 02_cnn_training_colab.ipynb           # Prepared, unexecuted Colab GPU training notebook
+│   └── 02_cnn_training_colab.ipynb           # Prepared Colab GPU training & evaluation notebook
 ├── reports/
-│   ├── figures/                              # 5 EDA PNG visualizations
-│   ├── dataset_inspection.md                 # Automated file/dimension/hash inspection summary
-│   ├── duplicate_audit.csv                   # 18-group (36-row) labeled duplicate audit log
-│   └── eda_report.md                         # Consolidated EDA & split strategy report
+│   ├── figures/                              # EDA, training curves, confusion matrix, sample predictions
+│   ├── dataset_inspection.md
+│   ├── duplicate_audit.csv
+│   ├── eda_report.md
+│   ├── test_classification_report.txt
+│   ├── test_evaluation_metrics.json
+│   ├── training_config.json
+│   └── training_history.csv
 ├── src/
 │   ├── data/
 │   │   ├── dataset.py                        # IntelImageDataset & create_dataloaders
-│   │   ├── duplicate_audit.py                # SHA-256 duplicate auditor for seg_train/seg_test
-│   │   ├── inspect_dataset.py                # Dataset discovery & integrity checker
-│   │   ├── prepare_splits.py                 # Cleaned manifests, 80/20 split & train RGB stats
-│   │   └── transforms.py                     # PyTorch train (augmented) & eval transforms
+│   │   ├── duplicate_audit.py                # SHA-256 duplicate auditor
+│   │   ├── inspect_dataset.py                # Dataset integrity & dimension checker
+│   │   ├── prepare_splits.py                 # Manifests, 80/20 stratified split & train RGB stats
+│   │   └── transforms.py                     # Train (augmented) & eval transforms
+│   ├── inference/
+│   │   ├── __init__.py
+│   │   └── predictor.py                      # ScenePredictor & CLI entry point
 │   ├── models/
 │   │   ├── __init__.py
 │   │   └── cnn.py                            # IntelSceneCNN & count_trainable_parameters
-│   └── utils/                                # Placeholder utility package
+│   └── training/
+│       ├── __init__.py
+│       ├── evaluate.py                       # seg_test evaluator & diagnostic plot generator
+│       └── train.py                          # Reproducible training & validation loop
 ├── tests/
-│   ├── test_data_pipeline.py                 # Manifest, split, overlap, & PyTorch DataLoader tests
-│   └── test_model.py                         # Static & PyTorch CNN runtime tests
+│   ├── test_data_pipeline.py
+│   ├── test_inference_and_api.py
+│   └── test_model.py
 ├── .gitignore
 ├── README.md
 └── requirements.txt
@@ -133,65 +162,69 @@ cnn-image-classification/
 
 ---
 
-## Environment and Setup
+## Reproducing Setup, Training, Inference & API
 
-### 1. Python Environment & Dependencies
-- **Python requirement:** Python **3.12** (`3.12.4` used in the project-local `.venv`).
-- Create and activate `.venv` (Windows PowerShell):
-  ```powershell
-  py -3.12 -m venv .venv
-  .\.venv\Scripts\Activate.ps1
-  python -m pip install --upgrade pip
-  ```
-- Install CUDA-enabled PyTorch and TorchVision first if running locally with an NVIDIA GPU (example for CUDA 12.6):
-  ```powershell
-  pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
-  ```
-- Install project dependencies from `requirements.txt` (`torch>=2.8.0`, `torchvision>=0.23.0`, `numpy>=2.0.0`, `pandas>=2.2.2`, `matplotlib>=3.9.0`, `seaborn>=0.13.2`, `Pillow>=11.0.0`, `scikit-learn>=1.6.0`, `jupyter>=1.1.1`):
-  ```powershell
-  pip install -r requirements.txt
-  ```
-  *(Note: In the current local `.venv`, non-PyTorch packages are installed and verified, while `torch` and `torchvision` are not installed locally because downloading the ~2.6 GB CUDA wheel stalled on the local network.)*
-
-### 2. Dataset Placement
-Download the Intel Image Classification archive (`puneet6060/intel-image-classification` on Kaggle) to `data/archive.zip` and extract into `data/archive/` so the split directories resolve to:
-- `data/archive/seg_train/seg_train/<class>/`
-- `data/archive/seg_test/seg_test/<class>/`
-- `data/archive/seg_pred/seg_pred/`
-
-*(Both `data/archive/` and `data/archive.zip` are excluded by `.gitignore`.)*
-
-### 3. Data Pipeline & Test Commands
-Run from the repository root with `.venv` active:
-
+### 1. Environment Setup (Python 3.12)
 ```powershell
-# 1. Inspect extracted dataset integrity, dimensions, and SHA-256 duplicates
-python src/data/inspect_dataset.py
-
-# 2. Generate duplicate audit CSV (reports/duplicate_audit.csv)
-python -m src.data.duplicate_audit
-
-# 3. Generate cleaned manifests, 80/20 stratified split, and train-fold RGB stats
-python -m src.data.prepare_splits
-
-# 4. Run test suite
-python -m unittest discover -s tests -v
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
 ```
 
-> **Local Test Note:** Without `torch` and `torchvision` installed in `.venv`, **8** static/manifest tests pass and **5** PyTorch runtime tests (`TestPyTorchPipeline` and `TestIntelSceneCNNRuntime`) are skipped. PyTorch runtime tests do **not** run or pass locally until PyTorch is installed.
+### 2. Data Audit, Training & Evaluation
+Place the extracted Intel Image Classification dataset (`puneet6060/intel-image-classification`) under `data/archive/`:
 
----
+```powershell
+python src/data/inspect_dataset.py
+python -m src.data.duplicate_audit
+python -m src.data.prepare_splits
+python -m src.training.train --epochs 5 --batch-size 64 --lr 0.001 --seed 42
+python -m src.training.evaluate --checkpoint models/best_cnn_baseline.pth --batch-size 64
+```
 
-## Colab Workflow (`notebooks/02_cnn_training_colab.ipynb`)
+*(Alternatively, [`notebooks/02_cnn_training_colab.ipynb`](notebooks/02_cnn_training_colab.ipynb) provides an equivalent prepared workflow for Google Colab T4 GPU with Google Drive backup.)*
 
-`notebooks/02_cnn_training_colab.ipynb` is a **prepared, unexecuted notebook** designed to run Phase 4 training and evaluation on a Google Colab T4 GPU using the repository's existing `IntelSceneCNN`, `IntelImageDataset`, `train.csv`, `val.csv`, `test.csv`, and `normalization_stats.json`.
+### 3. Single-Image Inference (CLI)
+```powershell
+python -m src.inference.predictor --image data/archive/seg_test/seg_test/buildings/20057.jpg
+```
 
-### Expected Google Drive Layout (`MyDrive/cnn-image-classification/`)
-Upload these local files before opening the notebook in Colab:
-- `archive.zip` (from `data/archive.zip`)
-- `processed/train.csv`
-- `processed/val.csv`
-- `processed/test.csv`
-- `processed/normalization_stats.json`
+### 4. FastAPI Inference Service
+Start the API server (loads `models/best_cnn_baseline.pth` once at startup via FastAPI `lifespan`):
+```powershell
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-When executed in Colab (with **Runtime → Change runtime type → T4 GPU**), the notebook is configured to clone this repository, extract `archive.zip` to Colab local storage, run the full `unittest` suite, train for 5 baseline epochs, evaluate on `test.csv`, and save checkpoints and reports to `MyDrive/cnn-image-classification/outputs/baseline_5ep/`. None of those training or evaluation steps have been executed yet.
+**Endpoints:**
+- `GET /health` — Service health, model loaded status, device, and checkpoint path.
+- `GET /classes` — List of 6 class names and `class_to_index` mapping.
+- `POST /predict` — Multipart image upload returning predicted class, index, confidence, and all class probabilities.
+
+**Example Request:**
+```bash
+curl -X POST "http://127.0.0.1:8000/predict" -F "file=@data/archive/seg_test/seg_test/buildings/20057.jpg"
+```
+
+**Example Response:**
+```json
+{
+  "predicted_class": "buildings",
+  "predicted_class_index": 0,
+  "confidence": 0.651658,
+  "probabilities": {
+    "buildings": 0.651658,
+    "forest": 0.025766,
+    "glacier": 0.027709,
+    "mountain": 0.068983,
+    "sea": 0.109032,
+    "street": 0.116852
+  }
+}
+```
+
+### 5. Running Tests
+```powershell
+python -m unittest discover -s tests -v
+```
